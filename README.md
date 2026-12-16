@@ -97,6 +97,37 @@ uv run alembic current
 - `task_events.run_id` 与 `artifacts.run_id` 为空时只关联任务；非空时通过复合外键 `(run_id, task_id)` 约束必须属于同一任务，跨任务引用在数据库层被拒绝（`alembic/versions/0002_run_task_consistency.py`）。
 - 已被事件或产物引用的 Run 不能单独删除（避免历史丢失）；删除任务时相关事件、产物与 Run 级联删除。
 
+## Agent 适配器
+
+`backend/agents/` 提供统一异步适配器契约 `AgentAdapter`（`start`、`get_status`、`get_result`、`cancel`，另提供 `get_run`、`get_logs` 元数据查询）。`Provider`、`AgentRole`、模型、工作区、`task_id`、`run_id`、`session_id` 分别建模；每次 `start` 由适配器生成独立 `run_id`，不复用任务 ID 或会话 ID。
+
+- `MockAgentAdapter`：纯内存模拟实现，每次运行独立维护状态、结果与日志。运行保持 `RUNNING` 直到调用 `complete`（成功）、`fail`（失败）或 `cancel`（取消并等待模拟工作停止）；`simulated=True` 明确标识结果来自模拟。
+- `DeepSeekHarnessAdapter`、`ManualAgentAdapter`：仅接口骨架，所有操作抛出 `AdapterNotImplementedError`；未安装 SDK、未读取密钥、不会发起真实调用。
+
+示例：
+
+```python
+import asyncio
+
+from backend.agents import AgentRole, AgentTask, MockAgentAdapter
+
+async def demo() -> None:
+    adapter = MockAgentAdapter(model="mock-model")
+    task = AgentTask(task_id="TASK-001", title="demo", role=AgentRole.IMPLEMENTER)
+    try:
+        run = await adapter.start(task)
+        print(await adapter.get_status(run.run_id))  # AgentRunStatus.RUNNING
+        await adapter.complete(run.run_id, output="simulated output")
+        result = await adapter.get_result(run.run_id)
+        print(result.status, result.simulated)  # SUCCEEDED True
+    finally:
+        await adapter.close()
+
+asyncio.run(demo())
+```
+
+错误约定：未知运行抛 `RunNotFoundError`；运行尚未结束时查询结果抛 `RunNotReadyError`；已取消的运行没有结果，抛 `ResultUnavailableError`。取消已结束的运行（成功、失败或重复取消）不会改变既有终态。
+
 ## 配置
 
 配置通过环境变量或仓库根目录下本地 `.env` 文件（不入库）提供，前缀为 `AEH_`。

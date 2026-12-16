@@ -1,6 +1,30 @@
 # Agent Engineering Hub
 
+## 项目记忆与任务续接
+
+从 [协作约定](AGENTS.md) 和 [当前进度](docs/memory/STATUS.md) 开始。仓库根目录下运行以下命令可查看任务状态，不调用模型。
+
+```powershell
+.\.venv\Scripts\python.exe -m backend.agents.context_runner doubao M0-05-FIX-01 --status
+```
+
+把 `--status` 换成带引号的任务说明即可实际派发，可选 `--large`。执行端可换成 `codebuddy`。保持相同执行端、目录和任务 ID 可续接。独立任务使用新 ID。
+
+只有本仓库根目录的新建和轮换会话自动加载共享记忆。清单见 [context_runner.py](backend/agents/context_runner.py) 中的 `MEMORY_FILES`。每份摘要限 2048 字节 UTF-8，超长、缺失、链接或编码错误的文件会在提示中标注未加载。将长篇证据放到独立文档，摘要只保留结论和链接。直接调用厂商 CLI 不经过此入口。
+
 Agent Engineering Hub 是一个面向个人开发者的多 Agent 工程协作系统。当前仓库处于 M0 阶段，包含 Python 后端基础工程与 SQLite 任务持久化基础。
+
+### 执行权限
+
+权限随每次派发和续接传入，不修改用户全局设置。CodeBuddy 使用 `dontAsk`，逐项允许 Read、Glob、Grep、Edit、Write。Bash 仅预授权以下完整命令。
+
+- `git status --short`
+- `git diff`、`git diff --stat`、`git diff --check`
+- `.venv/Scripts/python.exe -m pytest -q`
+
+未预授权任意 Python、提交、推送或安装命令。工具审批无法提供操作系统级隔离。测试能执行仓库中的代码，写入工具也能覆盖文件，只对可信工作区运行。
+
+豆包 CLI 当前只提供按风险审批的模式选项，使用 `ask_risky`，不能保证与 CodeBuddy 相同的逐条限制。遇到审批阻塞应记录具体操作，不自动切换至全部允许。
 
 ## 环境要求
 

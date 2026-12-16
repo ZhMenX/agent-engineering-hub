@@ -1,0 +1,39 @@
+"""Lifecycle status values stored in the database."""
+
+from enum import StrEnum
+
+
+class TaskStatus(StrEnum):
+    DRAFT = "DRAFT"
+    NEEDS_CLARIFICATION = "NEEDS_CLARIFICATION"
+    READY_FOR_PLAN = "READY_FOR_PLAN"
+    PLANNING = "PLANNING"
+    PLAN_REVIEW = "PLAN_REVIEW"
+    READY_FOR_IMPLEMENTATION = "READY_FOR_IMPLEMENTATION"
+    IMPLEMENTING = "IMPLEMENTING"
+    VERIFYING = "VERIFYING"
+    READY_FOR_REVIEW = "READY_FOR_REVIEW"
+    CHANGES_REQUESTED = "CHANGES_REQUESTED"
+    BLOCKED = "BLOCKED"
+    ACCEPTED = "ACCEPTED"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+
+
+class AgentRunStatus(StrEnum):
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    SUCCEEDED = "SUCCEEDED"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+
+
+class ApprovalStatus(StrEnum):
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+
+
+class WorkspaceStatus(StrEnum):
+    ACTIVE = "ACTIVE"
+    ARCHIVED = "ARCHIVED"

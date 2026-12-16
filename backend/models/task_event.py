@@ -3,7 +3,15 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, ForeignKey, Integer, String, UniqueConstraint, func
+from sqlalchemy import (
+    JSON,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    String,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.db.base import Base
@@ -16,6 +24,12 @@ class TaskEvent(Base):
         UniqueConstraint(
             "task_id", "sequence_no", name="uq_task_events_task_id_sequence_no"
         ),
+        ForeignKeyConstraint(
+            ["run_id", "task_id"],
+            ["agent_runs.run_id", "agent_runs.task_id"],
+            name="fk_task_events_run_task_agent_runs",
+            ondelete="NO ACTION",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -23,7 +37,7 @@ class TaskEvent(Base):
         ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False
     )
     run_id: Mapped[str | None] = mapped_column(
-        ForeignKey("agent_runs.run_id", ondelete="SET NULL"),
+        String(64),
         nullable=True,
         index=True,
     )

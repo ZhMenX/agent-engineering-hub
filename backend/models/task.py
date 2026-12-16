@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from sqlalchemy import Enum as SAEnum
-from sqlalchemy import Index, String, Text, func
+from sqlalchemy import Index, Integer, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.db.base import Base
@@ -30,6 +30,12 @@ class Task(Base):
         nullable=False,
         default=TaskStatus.DRAFT,
         server_default=TaskStatus.DRAFT.value,
+    )
+    version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
     )
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime(),

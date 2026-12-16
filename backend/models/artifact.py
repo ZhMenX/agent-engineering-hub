@@ -2,7 +2,15 @@
 
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import (
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.db.base import Base
@@ -13,6 +21,12 @@ class Artifact(Base):
     __tablename__ = "artifacts"
     __table_args__ = (
         Index("ix_artifacts_task_id_artifact_type", "task_id", "artifact_type"),
+        ForeignKeyConstraint(
+            ["run_id", "task_id"],
+            ["agent_runs.run_id", "agent_runs.task_id"],
+            name="fk_artifacts_run_task_agent_runs",
+            ondelete="NO ACTION",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -20,7 +34,7 @@ class Artifact(Base):
         ForeignKey("tasks.id", ondelete="CASCADE"), nullable=False
     )
     run_id: Mapped[str | None] = mapped_column(
-        ForeignKey("agent_runs.run_id", ondelete="SET NULL"),
+        String(64),
         nullable=True,
         index=True,
     )

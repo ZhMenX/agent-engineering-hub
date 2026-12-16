@@ -90,7 +90,12 @@ uv run alembic current
 | `approvals` | 审批请求、审批状态、审批意见及时间 |
 | `workspaces` | 任务工作区路径、Git 分支、基线 Commit 及状态 |
 
-数据访问通过 `backend/repositories/` 中的 Repository 与 `backend/db/session.py` 的 `Database.session()` 事务上下文完成。任务状态必须通过 `TaskRepository.update_status()` 更新，该方法在同一事务内写入对应任务事件；后续状态机应在该边界接入。
+数据访问通过 `backend/repositories/` 中的 Repository 与 `backend/db/session.py` 的 `Database.session()` 事务上下文完成。任务状态必须通过 `TaskRepository.update_status()` 更新，该方法在同一事务内写入对应任务事件，并通过 `tasks.version` 做乐观并发校验：使用过期状态写入会抛出 `StatusConflictError` 并回滚，调用方需重新读取任务后重试。后续状态机应在该边界接入。
+
+数据完整性约束：
+
+- `task_events.run_id` 与 `artifacts.run_id` 为空时只关联任务；非空时通过复合外键 `(run_id, task_id)` 约束必须属于同一任务，跨任务引用在数据库层被拒绝（`alembic/versions/0002_run_task_consistency.py`）。
+- 已被事件或产物引用的 Run 不能单独删除（避免历史丢失）；删除任务时相关事件、产物与 Run 级联删除。
 
 ## 配置
 

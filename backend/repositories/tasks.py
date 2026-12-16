@@ -3,12 +3,13 @@
 from collections.abc import Mapping
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from backend.db.types import utc_now
 from backend.models.enums import TaskStatus
 from backend.models.task import Task
-from backend.repositories.errors import NotFoundError
+from backend.repositories.errors import NotFoundError, StatusConflictError
 from backend.repositories.task_events import TaskEventRepository
 
 
@@ -19,6 +20,12 @@ class TaskRepository:
     updates the task and appends the corresponding event in the caller's
     transaction; a future state-machine layer must call this method instead of
     mutating the status directly.
+
+    Status changes use optimistic concurrency control on ``tasks.version``: the
+    database UPDATE only succeeds when the row still has the version (and
+    status) that were read. A stale writer is rejected with
+    :class:`StatusConflictError` so it cannot append an event with an outdated
+    ``from_status``.
     """
 
     def __init__(self) -> None:
@@ -63,12 +70,37 @@ class TaskRepository:
             raise NotFoundError(f"task {task_id!r} not found")
 
         previous_status = task.status
-        task.status = TaskStatus(new_status)
+        expected_version = task.version
+        target_status = TaskStatus(new_status)
+
+        result = session.execute(
+            update(Task)
+            .where(
+                Task.id == task_id,
+                Task.version == expected_version,
+                Task.status == previous_status,
+            )
+            .values(
+                status=target_status,
+                version=expected_version + 1,
+                updated_at=utc_now(),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            raise StatusConflictError(
+                f"task {task_id!r} was modified concurrently "
+                f"(expected status {previous_status.value!r}, "
+                f"version {expected_version}); reload the task and retry"
+            )
+
+        session.refresh(task)
+
         event_payload: dict[str, Any] = dict(payload or {})
         event_payload.update(
             {
                 "from_status": previous_status.value,
-                "to_status": task.status.value,
+                "to_status": target_status.value,
             }
         )
         self._events.append(

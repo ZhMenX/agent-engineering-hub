@@ -79,7 +79,7 @@ def test_alembic_upgrade_creates_schema_and_head_revision(tmp_path):
             ).scalar_one()
     finally:
         engine.dispose()
-    assert revision == "0001_initial_schema"
+    assert revision == "0002_run_task_consistency"
 
 
 def test_initial_migration_can_downgrade_and_upgrade_again(tmp_path):

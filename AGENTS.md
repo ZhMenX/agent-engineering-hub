@@ -2,7 +2,7 @@
 
 从 [项目背景](docs/memory/PROJECT.md) 和 [当前状态](docs/memory/STATUS.md) 开始。已收到本轮注入的同版内容时无需重复读取。先核对当前任务、工作目录与已有修改，再按需查阅相关设计和代码。
 
-- Codex 负责架构、任务拆分、接口约定、审查验收和共享记忆维护。CodeBuddy、豆包按任务分工实现并测试。用户明确指定的分工优先。
+- 当前优先完成项目。豆包主写代码，WorkBuddy 辅助测试验证，Codex 负责架构、验收和记忆维护。迭代时再细分职责。CodeBuddy CLI 与 WorkBuddy 的执行记录分别标注。
 - 按 [开发约定](docs/memory/CONVENTIONS.md) 交付。保留其他人的修改。发现接口冲突或需要越过任务范围时，先报告影响。
 - 查阅 [路线图](docs/memory/ROADMAP.md)、[决策记录](docs/decisions/README.md) 和 [排障记录](docs/memory/LESSONS.md)。历史计划和交接摘要都可能过期，遇到冲突以当前用户要求、代码和可复验结果为准。
 - 每次验收后由 Codex 更新状态。影响后续任务的设计变更记入决策，能重复验证的故障记入排障记录。执行者在报告中提出更新建议，避免并发覆盖。

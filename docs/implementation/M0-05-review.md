@@ -1,6 +1,12 @@
 # M0-05 验收记录
 
-2026-12-16 · feature/m0-05-adapters · 7c01c6d → 9747b48 · 需修复后复验
+2026-12-16 · feature/m0-05-adapters · 初验 7c01c6d → 9747b48 · FIX-01 已复验通过
+
+## FIX-01 复验结果
+
+在 e89f115 的隔离副本加入 tests/unit/test_mock_cancellation.py，9 项均失败。修复在 _settle 和 close 两处使用 asyncio.shield 等待共享 worker，调用方仍可被取消，已接收的请求继续收尾。新测试覆盖三种终态、多等待者、关闭重试、其他运行隔离和协程清理。修复后全套 110 项通过，保留已有 Starlette 弃用警告。
+
+CodeBuddy CLI 完成修复，豆包编写回归测试，Codex 独立运行前后对照和全套测试。CodeBuddy 报告未获得 pytest 执行权限，未计作独立测试通过。
 
 变更限于 README、backend/agents 和测试。git diff --check 7c01c6d HEAD 通过。项目虚拟环境执行 python -m pytest -q，59 项通过，1 条已有 Starlette TestClient 弃用警告。两个真实适配器仅保留接口骨架，本次未调用 SDK 或真实模型。
 

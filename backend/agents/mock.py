@@ -177,7 +177,8 @@ class MockAgentAdapter(AgentAdapter):
             if run.outcome is None:
                 await self._settle(run, "cancelled")
             elif run.worker is not None:
-                await run.worker
+                # Shield shared worker: cancelling one waiter must not abort it.
+                await asyncio.shield(run.worker)
 
     async def __aenter__(self) -> MockAgentAdapter:
         return self
@@ -210,7 +211,9 @@ class MockAgentAdapter(AgentAdapter):
                 run.gate.set()
             worker = run.worker
         if worker is not None:
-            await worker
+            # Shield shared worker: caller cancellation propagates, but the
+            # worker keeps running to apply the already-claimed outcome.
+            await asyncio.shield(worker)
 
     async def _run_worker(self, run: _MockRun) -> None:
         # Simulated work stays in flight until a control signals the gate.

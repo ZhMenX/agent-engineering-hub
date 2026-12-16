@@ -2,6 +2,8 @@
 
 ## 整体技术架构设计
 
+> 当前执行架构采用 Codex → context_runner → cli_transport → 豆包或 CodeBuddy。已取消独立 Harness SDK 接入。下文 V1.1 的 Harness 方案仅作历史参考，冲突处以[当前决策](../decisions/README.md)为准。
+
 版本：V1.1（2026-12-16 调查复核）
 阶段：M0  
 项目：agent-engineering-hub  

@@ -2,6 +2,8 @@
 
 ## M0 实施任务拆解与 Agent 执行合同
 
+> 当前修订：原 M0-06 已由双 CLI 实际执行链路替代。后续执行、测试及验收涉及 Harness 的条款按[当前决策](../decisions/README.md)调整，分工见 [AGENTS.md](../../AGENTS.md)。
+
 版本：V1.1（2026-12-16 调查复核）
 阶段：M0  
 执行目标：完成双 Agent 工程协作最小闭环  
@@ -128,7 +130,7 @@
 | M0-03 | Python 项目基础工程       | DeepSeek  | P0  |
 | M0-04 | SQLite 数据模型         | DeepSeek  | P0  |
 | M0-05 | Agent 统一适配器         | DeepSeek  | P0  |
-| M0-06 | DeepSeek Harness 接入 | DeepSeek  | P0  |
+| M0-06 | 真实执行已由双 CLI 实现 | 已验证 | 原 SDK 任务取消 |
 | M0-07 | 任务状态机与调度器           | DeepSeek  | P0  |
 | M0-08 | Git Worktree 管理     | DeepSeek  | P0  |
 | M0-09 | WorkBuddy 文件交接机制    | DeepSeek  | P1  |
@@ -446,7 +448,7 @@ class AgentAdapter:
 
 ---
 
-## M0-06：DeepSeek Harness 实际接入
+## M0-06：原 DeepSeek Harness 方案（已取消，下文仅存档）
 
 执行者：DeepSeek Harness
 
@@ -719,7 +721,7 @@ WorkBuddy 输出 review-report.md 后，Hub 能够保存并关联原始任务。
 
 ### 测试三：真实 DeepSeek
 
-启动真实 Harness，修改临时项目文件。
+通过 context_runner 派发真实 CLI 任务，修改临时项目文件。
 
 ### 测试四：Git 隔离
 
@@ -787,7 +789,7 @@ docs/implementation/m0-test-report.md
 
 7. Git Worktree 是否存在误操作风险。
 
-8. DeepSeek Harness 是否使用正确 API。
+8. 真实任务是否通过 context_runner 派发并正确回传结果。
 
 9. 是否存在密钥泄露风险。
 
@@ -1015,7 +1017,7 @@ ChatGPT 执行 M0-12 最终验收。
 
 3. AgentAdapter 可以切换不同 Provider。
 
-4. DeepSeek Harness 能够真实执行任务。
+4. 现有 CLI 链路能够真实执行任务。
 
 5. Git Worktree 能够隔离任务。
 

@@ -1,5 +1,7 @@
 # Agent Engineering Hub
 
+真实执行已使用 `context_runner → cli_transport → 豆包 / CodeBuddy`。DeepSeek 模型由已登录的 CLI 调用，无需单独安装 Harness SDK 或设置 DeepSeek API Key。详见[架构决策](docs/decisions/README.md)。
+
 ## 项目记忆与任务续接
 
 从 [协作约定](AGENTS.md) 和 [当前进度](docs/memory/STATUS.md) 开始。仓库根目录下运行以下命令可查看任务状态，不调用模型。
@@ -193,4 +195,4 @@ tests/
 └── integration/       健康检查、迁移与持久化测试
 ```
 
-当前范围包含后端基础工程与 SQLite 任务持久化基础。不包含 Agent 适配器、Harness SDK 接入、调度器、完整任务状态机、业务 API 及前端。
+当前范围包含后端基础、SQLite 持久化、适配器契约、Mock 实现和真实 CLI 任务执行。完整任务状态机和业务调度仍需单独验收。

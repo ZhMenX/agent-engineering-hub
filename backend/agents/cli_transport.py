@@ -30,6 +30,7 @@ from typing import Any
 __all__ = [
     "CliTransportError",
     "DEFAULT_TIMEOUT_SECONDS",
+    "EFFORT_LEVELS",
     "PROVIDER_MODELS",
     "WINDOWS_FALLBACK_DIR",
     "build_command",
@@ -42,8 +43,20 @@ class CliTransportError(RuntimeError):
     """Raised when a provider CLI cannot be found, fails, or times out."""
 
 
+# Internal effort contract. ``auto`` is resolved by the runner before launch;
+# only low/medium/high are handed to the vendor CLI as a native flag.
+EFFORT_LEVELS = ("auto", "low", "medium", "high")
+_EFFORT_NATIVE: dict[str, str | None] = {
+    "auto": None,
+    "low": "low",
+    "medium": "medium",
+    "high": "high",
+}
+
 PROVIDER_MODELS: dict[str, str] = {
-    "doubao": "5101",
+    # Doubao dispatches use only DeepSeek V4.1 Flash by its exact verified id.
+    # A failure must surface as an error: never retry, fall back or switch models.
+    "doubao": "person-deepseek-v4-1-flash-261017",
     "codebuddy": "deepseek-v4.1-flash",
 }
 
@@ -70,6 +83,14 @@ def _validate_provider(provider: str) -> str:
     return provider
 
 
+def _validate_effort(effort: str) -> str:
+    if not isinstance(effort, str) or effort not in EFFORT_LEVELS:
+        raise ValueError(
+            f"unsupported effort {effort!r}; expected one of: {', '.join(EFFORT_LEVELS)}"
+        )
+    return effort
+
+
 def _validate_session_id(session_id: str | None) -> str | None:
     """Validate an optional resume session id.
 
@@ -92,12 +113,16 @@ def build_command(
     provider: str,
     executable: str,
     session_id: str | None = None,
+    *,
+    effort: str = "auto",
 ) -> list[str]:
     """Build the argv for ``provider`` without invoking a shell."""
 
     provider = _validate_provider(provider)
     validated_session = _validate_session_id(session_id)
+    validated_effort = _validate_effort(effort)
     model = PROVIDER_MODELS[provider]
+    native_effort = _EFFORT_NATIVE[validated_effort]
 
     if provider == "codebuddy":
         argv = [
@@ -128,6 +153,9 @@ def build_command(
             "--output-format",
             "stream-json",
         ]
+
+    if native_effort is not None:
+        argv.extend(["--effort", native_effort])
 
     if validated_session is not None:
         argv.extend(["--resume", validated_session])
@@ -162,6 +190,8 @@ def invoke(
     workspace: Path,
     prompt: str,
     session_id: str | None,
+    *,
+    effort: str = "auto",
 ) -> dict[str, Any]:
     """Run one headless CLI turn and return the normalized result dictionary."""
 
@@ -172,9 +202,10 @@ def invoke(
         raise ValueError("workspace is required")
     workspace_path = Path(workspace)
     validated_session = _validate_session_id(session_id)
+    validated_effort = _validate_effort(effort)
 
     executable = resolve_executable(provider)
-    command = build_command(provider, executable, validated_session)
+    command = build_command(provider, executable, validated_session, effort=validated_effort)
     wire_prompt = (
         prompt if validated_session is not None else FRESH_SESSION_PREFIX + prompt
     )

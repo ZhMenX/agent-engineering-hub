@@ -2,7 +2,7 @@
 
 “agent协作”是 Agent Engineering Hub 的协作名称。项目面向个人开发者，目标是让多个 Agent 围绕明确的任务分工开发，并让人能检查修改、测试和验收依据。
 
-后端使用 Python 3.12、FastAPI、SQLAlchemy、SQLite 和 Alembic。运行环境见 [README](../../README.md)。[整体架构](../architecture/agent-engineering-hub-architecture.md) 描述目标设计，实际进度见 [当前状态](STATUS.md)。
+后端使用 Python 3.12、FastAPI、SQLAlchemy、SQLite 和 Alembic。运行环境见 [README](../../README.md)。[整体架构](../architecture/agent-engineering-hub-architecture.md) 描述目标设计，[路线图](ROADMAP.md) 列出阶段规划。实际进度和排障记录属于本地记录，不随仓库发布。
 
 | 关注点 | 代码入口 |
 | --- | --- |

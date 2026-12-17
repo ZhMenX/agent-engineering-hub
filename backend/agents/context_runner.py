@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 PROVIDERS = ("doubao", "codebuddy")
+EFFORT_LEVELS = ("auto", "low", "medium", "high")
 DEFAULT_POLICY_LIMIT = 300_000
 LARGE_POLICY_LIMIT = 500_000
 
@@ -203,6 +204,8 @@ def _fresh_state(workspace: Path, provider: str, task_id: str, large: bool) -> d
         "task_id": task_id,
         "large": bool(large),
         "session_id": None,
+        "effort": "auto",
+        "effort_basis": None,
         "original_goal": None,
         "handoff": None,
         "used": None,
@@ -244,6 +247,78 @@ def _effective_limit(large: bool, window: int | None) -> int:
     if isinstance(window, int) and not isinstance(window, bool) and window > 0:
         return min(base, window)
     return base
+
+
+# Auto effort classification keys off this round's original prompt only; the
+# composed project memory and the --large context-size flag must not affect it.
+EFFORT_HIGH_KEYWORDS = (
+    "跨模块",
+    "cross-module",
+    "权限",
+    "permission",
+    "隐私",
+    "privacy",
+    "迁移",
+    "migration",
+    "alembic",
+    "历史兼容",
+    "兼容",
+    "regression",
+    "反复失败",
+    "数据口径",
+    "schema",
+    "状态机",
+    "调度器",
+    "多模块",
+    "架构",
+    "worktree",
+    "并发",
+)
+EFFORT_LOW_KEYWORDS = (
+    "错别字",
+    "typo",
+    "文案",
+    "wording",
+    "注释",
+    "docstring",
+    "局部",
+    "local",
+    "补漏",
+    "rename",
+    "格式化",
+    "format",
+)
+
+
+def _classify_effort(prompt: str) -> tuple[str, str]:
+    """Classify the requested effort from the raw prompt.
+
+    Returns ``(level, basis)``. The basis is a human-readable explanation; the
+    runner reports the requested tier only and does not claim the model's
+    internal reasoning behavior.
+    """
+
+    text = (prompt or "").lower()
+    for keyword in EFFORT_HIGH_KEYWORDS:
+        if keyword in text:
+            return "high", f"auto classified high (matched keyword {keyword!r})"
+    for keyword in EFFORT_LOW_KEYWORDS:
+        if keyword in text:
+            return "low", f"auto classified low (matched keyword {keyword!r})"
+    return "medium", "auto classified medium (default)"
+
+
+def _resolve_effort(explicit: str | None, prompt: str) -> tuple[str, str]:
+    if explicit is not None:
+        value = explicit.strip().lower()
+        if value not in EFFORT_LEVELS:
+            raise ValueError(
+                f"unsupported effort {explicit!r}; expected one of {EFFORT_LEVELS}"
+            )
+        if value == "auto":
+            return _classify_effort(prompt)
+        return value, f"explicit --effort={value}"
+    return _classify_effort(prompt)
 
 
 def _classify_tokens(tokens: int, limit: int) -> str:
@@ -441,11 +516,13 @@ def run_task(
     workspace: Path | str | None = None,
     large: bool | None = None,
     state_dir: Path | str | None = None,
+    effort: str | None = None,
 ) -> dict[str, Any]:
     provider = _validate_provider(provider)
     task_id = _normalize_task_id(task_id)
     if not isinstance(prompt, str):
         raise ValueError("prompt must be a string")
+    resolved_effort, effort_basis = _resolve_effort(effort, prompt)
     ws = _resolve_workspace(workspace)
     sdir = _resolve_state_dir(state_dir)
     key = state_key(ws, provider, task_id)
@@ -531,7 +608,7 @@ def run_task(
 
         call_session_id = None if rotated else state.get("session_id")
         invoke = _load_invoke()
-        raw = invoke(provider, ws, outgoing, call_session_id)
+        raw = invoke(provider, ws, outgoing, call_session_id, effort=resolved_effort)
         result = _validate_transport_result(raw)
 
         new_state = dict(state)
@@ -539,6 +616,8 @@ def run_task(
         new_state["provider"] = provider
         new_state["task_id"] = task_id
         new_state["large"] = resolved_large
+        new_state["effort"] = resolved_effort
+        new_state["effort_basis"] = effort_basis
         new_state["original_goal"] = state.get("original_goal") or prompt
         new_state["session_id"] = result["session_id"]
         if rotated:
@@ -587,6 +666,8 @@ def run_task(
             "projected_usage": projected_tokens,
             "projected_ratio": projected_ratio,
             "projected_source_label": projected_source,
+            "effort": resolved_effort,
+            "effort_basis": effort_basis,
             "handoff": new_state["handoff"],
             "state": new_state,
         }
@@ -621,6 +702,8 @@ def get_status(
             "task_id": task_id,
             "large": state["large"],
             "session_id": state.get("session_id"),
+            "effort": state.get("effort"),
+            "effort_basis": state.get("effort_basis"),
             "window": state.get("window"),
             "original_goal": state.get("original_goal"),
             "handoff": state.get("handoff"),
@@ -653,6 +736,9 @@ def _format_lines(info: dict[str, Any], *, include_projected: bool) -> list[str]
         )
         lines.append(f"projected_source: {info['projected_source_label']}")
     lines.append(f"action: {info['action']}")
+    if info.get("effort"):
+        basis = info.get("effort_basis") or ""
+        lines.append(f"effort: {info['effort']}" + (f" ({basis})" if basis else ""))
     if "rotated" in info:
         lines.append(f"rotated: {str(bool(info['rotated'])).lower()}")
     return lines
@@ -668,6 +754,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("prompt", nargs="?")
     parser.add_argument("--workspace", default=None)
     parser.add_argument("--large", action="store_true", default=None)
+    parser.add_argument("--effort", choices=EFFORT_LEVELS, default="auto")
     parser.add_argument("--status", action="store_true")
     args = parser.parse_args(argv)
 
@@ -697,6 +784,7 @@ def main(argv: list[str] | None = None) -> int:
             args.prompt,
             workspace=workspace,
             large=args.large,
+            effort=args.effort,
         )
         print(result["text"])
         print()

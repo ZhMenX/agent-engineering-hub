@@ -388,7 +388,7 @@ class AgentAdapter:
 
 - Hub 为每次执行生成独立 run_id。新会话隔离存储，恢复时校验并复用原 session_id、dsh_home 和工作区。不得读取个人桌面端凭据。
 
-- 同步 SDK 调用移出事件循环。每次运行独占运行时，取消或超时后核实进程树退出，无法确认时阻止重试并保留诊断。详见 [M0 调查复核](../implementation/M0-review.md)。
+- 同步 SDK 调用移出事件循环。每次运行独占运行时，取消或超时后核实进程树退出，无法确认时阻止重试并保留诊断，调查与复核记录只保存在本地。
 
 - 模型名称通过配置管理。
 
@@ -768,7 +768,8 @@ agent-engineering-hub/
 │
 ├── docs/
 │   ├── architecture/
-│   ├── implementation/
+│   ├── decisions/
+│   ├── memory/
 │   └── protocols/
 │
 ├── tests/

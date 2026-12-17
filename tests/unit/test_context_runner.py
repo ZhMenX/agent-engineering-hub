@@ -42,7 +42,7 @@ class FakeTransport:
         self.results = []
         self.fn = fn
 
-    def invoke(self, provider, workspace, prompt, session_id):
+    def invoke(self, provider, workspace, prompt, session_id, effort="auto", **kwargs):
         with self._lock:
             self.calls.append(
                 {
@@ -50,6 +50,8 @@ class FakeTransport:
                     "workspace": Path(workspace),
                     "prompt": prompt,
                     "session_id": session_id,
+                    "effort": effort,
+                    "extra_kwargs": kwargs,
                 }
             )
             seq = len(self.calls)
@@ -390,9 +392,18 @@ def test_project_brief_only_for_repo_workspace_fresh_or_rotated(transport, tmp_p
     assert fresh_prompt.startswith(cr.PROJECT_BRIEF)
     assert "agent协作" in fresh_prompt
     assert "Agent Engineering Hub" in fresh_prompt
+    normalized_fresh = fresh_prompt.replace("\r\n", "\n")
     for name in cr.MEMORY_FILES:
-        note = (cr.REPO_ROOT / name).read_text(encoding="utf-8-sig").strip()
-        assert note and note in fresh_prompt.replace("\r\n", "\n")
+        path = cr.REPO_ROOT / name
+        data = path.read_bytes()
+        if len(data) > cr.MEMORY_FILE_BYTES:
+            assert (
+                f"## {name}\n[未加载，请核对文件路径、编码及大小]"
+                in normalized_fresh
+            )
+        else:
+            note = data.decode("utf-8-sig").strip().replace("\r\n", "\n")
+            assert note and note in normalized_fresh
     assert "Python 3.12" in fresh_prompt
     assert "FastAPI" in fresh_prompt
     assert "SQLite" in fresh_prompt
@@ -447,3 +458,292 @@ def test_fresh_status_has_estimate_without_transport_call(transport, tmp_path):
     assert not (
         state_dir / f"{cr.state_key(ws, 'doubao', 'missing')}.json"
     ).exists()
+
+
+@pytest.mark.parametrize(
+    "provider,prompt,expected",
+    [
+        ("doubao", "修复 README 里的错别字", "low"),
+        ("codebuddy", "做一次局部文案修改", "low"),
+        ("doubao", "实现订单金额汇总计算函数", "medium"),
+        ("codebuddy", "补充字符串处理的日期解析能力", "medium"),
+        ("doubao", "调整权限校验逻辑", "high"),
+        ("codebuddy", "跨模块修改任务与运行的数据结构", "high"),
+        ("doubao", "新增数据库迁移以补充字段", "high"),
+        ("codebuddy", "create a database migration for the new column", "high"),
+    ],
+)
+def test_effort_auto_classifies_original_task(
+    transport, tmp_path, provider, prompt, expected
+):
+    ws = tmp_path / "ws"
+    state_dir = tmp_path / "state"
+    transport.set_results(make_result("s1", used=100, visible_bytes=10))
+
+    cr.run_task(
+        provider,
+        f"effort-{expected}-{abs(hash(prompt))}",
+        prompt,
+        workspace=ws,
+        state_dir=state_dir,
+    )
+
+    assert transport.calls[-1]["effort"] == expected
+
+
+def test_effort_explicit_overrides_auto_classification(transport, tmp_path):
+    ws = tmp_path / "ws"
+    state_dir = tmp_path / "state"
+    transport.set_results(
+        make_result("s1", used=100, visible_bytes=10),
+        make_result("s2", used=100, visible_bytes=10),
+        make_result("s3", used=100, visible_bytes=10),
+        make_result("s4", used=100, visible_bytes=10),
+    )
+
+    cr.run_task(
+        "doubao",
+        "explicit-low",
+        "调整权限并执行数据库迁移",
+        workspace=ws,
+        state_dir=state_dir,
+        effort="low",
+    )
+    assert transport.calls[0]["effort"] == "low"
+
+    cr.run_task(
+        "codebuddy",
+        "explicit-high",
+        "修复 README 里的错别字",
+        workspace=ws,
+        state_dir=state_dir,
+        effort="high",
+    )
+    assert transport.calls[1]["effort"] == "high"
+
+    cr.run_task(
+        "doubao",
+        "explicit-medium",
+        "修复 README 里的错别字",
+        workspace=ws,
+        state_dir=state_dir,
+        effort="medium",
+    )
+    assert transport.calls[2]["effort"] == "medium"
+
+    cr.run_task(
+        "doubao",
+        "explicit-auto",
+        "修复 README 里的错别字",
+        workspace=ws,
+        state_dir=state_dir,
+        effort="auto",
+    )
+    assert transport.calls[3]["effort"] == "low"
+
+
+@pytest.mark.parametrize("bad", ["fast", "extreme", "", "max"])
+def test_invalid_effort_rejected_without_transport_call(transport, tmp_path, bad):
+    ws = tmp_path / "ws"
+    state_dir = tmp_path / "state"
+    with pytest.raises(ValueError):
+        cr.run_task(
+            "doubao",
+            "bad-effort",
+            "修复 README 里的错别字",
+            workspace=ws,
+            state_dir=state_dir,
+            effort=bad,
+        )
+    assert transport.calls == []
+
+
+def test_auto_effort_reclassifies_current_prompt_on_resume(transport, tmp_path):
+    ws = tmp_path / "ws"
+    state_dir = tmp_path / "state"
+    transport.set_results(
+        make_result(
+            "s1",
+            used=100,
+            text="ok\n<<<HANDOFF>>>\ngoals: typo\nnotes: 权限 跨模块 迁移",
+            visible_bytes=10,
+        ),
+        make_result("s1", used=200, text="done", visible_bytes=10),
+        make_result("s1", used=300, text="plain", visible_bytes=10),
+    )
+
+    cr.run_task(
+        "doubao",
+        "resume-effort",
+        "修复 README 里的错别字",
+        workspace=ws,
+        state_dir=state_dir,
+    )
+    assert transport.calls[0]["session_id"] is None
+    assert transport.calls[0]["effort"] == "low"
+
+    cr.run_task(
+        "doubao",
+        "resume-effort",
+        "请调整权限并执行跨模块数据库迁移",
+        workspace=ws,
+        state_dir=state_dir,
+    )
+    assert transport.calls[1]["session_id"] == "s1"
+    assert transport.calls[1]["effort"] == "high"
+
+    cr.run_task(
+        "doubao",
+        "resume-effort",
+        "实现订单金额汇总计算函数",
+        workspace=ws,
+        state_dir=state_dir,
+    )
+    assert transport.calls[2]["session_id"] == "s1"
+    assert transport.calls[2]["effort"] == "medium"
+
+
+def test_auto_effort_reclassified_from_current_prompt_on_rotation(transport, tmp_path):
+    ws = tmp_path / "ws"
+    state_dir = tmp_path / "state"
+    transport.set_results(
+        make_result("h1", used=240000, text="high", visible_bytes=10),
+        make_result("h2", used=100, text="fresh", visible_bytes=10),
+    )
+
+    cr.run_task(
+        "codebuddy",
+        "rotate-effort",
+        "调整权限配置",
+        workspace=ws,
+        state_dir=state_dir,
+    )
+    result = cr.run_task(
+        "codebuddy",
+        "rotate-effort",
+        "修复 README 里的错别字",
+        workspace=ws,
+        state_dir=state_dir,
+    )
+
+    assert result["rotated"] is True
+    rotated_call = transport.calls[1]
+    assert rotated_call["session_id"] is None
+    assert rotated_call["effort"] == "low"
+    assert "<<<SESSION_ROTATION>>>" in rotated_call["prompt"]
+    assert "调整权限配置" in rotated_call["prompt"]
+
+
+def test_auto_effort_ignores_large_flag(transport, tmp_path):
+    ws = tmp_path / "ws"
+    state_dir = tmp_path / "state"
+    transport.set_results(
+        make_result("s1", used=100, window=600000, visible_bytes=10),
+        make_result("s2", used=100, window=600000, visible_bytes=10),
+    )
+
+    r_simple = cr.run_task(
+        "doubao",
+        "large-simple",
+        "修复 README 里的错别字",
+        workspace=ws,
+        large=True,
+        state_dir=state_dir,
+    )
+    assert transport.calls[0]["effort"] == "low"
+    assert r_simple["state"]["large"] is True
+    assert r_simple["usage_limit"] == cr.LARGE_POLICY_LIMIT
+
+    r_high = cr.run_task(
+        "codebuddy",
+        "large-high",
+        "调整权限配置",
+        workspace=ws,
+        large=False,
+        state_dir=state_dir,
+    )
+    assert transport.calls[1]["effort"] == "high"
+    assert r_high["state"]["large"] is False
+    assert r_high["usage_limit"] == cr.DEFAULT_POLICY_LIMIT
+
+
+def test_auto_effort_ignores_injected_project_memory(
+    transport, tmp_path, monkeypatch
+):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "AGENTS.md").write_text(
+        "权限 跨模块 数据库迁移 高风险", encoding="utf-8"
+    )
+    monkeypatch.setattr(cr, "REPO_ROOT", repo)
+    state_dir = tmp_path / "state"
+    transport.set_results(make_result("s1", used=100, visible_bytes=10))
+
+    cr.run_task(
+        "doubao",
+        "brief-effort",
+        "修复 README 里的错别字",
+        workspace=repo,
+        state_dir=state_dir,
+    )
+
+    call = transport.calls[0]
+    assert call["prompt"].startswith(cr.PROJECT_BRIEF)
+    assert "数据库迁移" in call["prompt"]
+    assert call["effort"] == "low"
+
+
+def test_cli_effort_option_is_forwarded(transport, tmp_path, monkeypatch, capsys):
+    ws = tmp_path / "ws"
+    monkeypatch.setattr(cr, "STATE_DIR", tmp_path / "state")
+    transport.set_results(
+        make_result("c1", used=100, text="ok", visible_bytes=10),
+        make_result("c1", used=200, text="auto okay", visible_bytes=10),
+        make_result("c2", used=100, text="default okay", visible_bytes=10),
+    )
+
+    rc = cr.main(
+        [
+            "doubao",
+            "cli-effort-option",
+            "修复 README 里的错别字",
+            "--workspace",
+            str(ws),
+            "--effort",
+            "high",
+        ]
+    )
+
+    assert rc == 0
+    assert transport.calls[-1]["effort"] == "high"
+    out = capsys.readouterr().out
+    assert "ok" in out
+    assert "effort: high (explicit --effort=high)" in out
+
+    rc = cr.main(
+        [
+            "doubao",
+            "cli-effort-option",
+            "修复 README 里的错别字",
+            "--workspace",
+            str(ws),
+            "--effort",
+            "auto",
+        ]
+    )
+    assert rc == 0
+    assert transport.calls[-1]["effort"] == "low"
+    assert "effort: low" in capsys.readouterr().out
+
+    rc = cr.main(
+        [
+            "doubao",
+            "cli-effort-option",
+            "调整权限配置",
+            "--workspace",
+            str(ws),
+        ]
+    )
+    assert rc == 0
+    assert transport.calls[-1]["effort"] == "high"
+    assert "effort: high" in capsys.readouterr().out

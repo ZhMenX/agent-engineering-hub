@@ -48,6 +48,11 @@ def _install(monkeypatch, fake: FakeRun, which_result: str = "codebuddy") -> Non
 
 
 def test_build_command_codebuddy_and_doubao():
+    assert cli_transport.PROVIDER_MODELS == {
+        "doubao": "person-deepseek-v4-1-flash-261017",
+        "codebuddy": "deepseek-v4.1-flash",
+    }
+
     codebuddy = build_command("codebuddy", "codebuddy")
     assert codebuddy == [
         "codebuddy",
@@ -73,7 +78,7 @@ def test_build_command_codebuddy_and_doubao():
     assert doubao == [
         "doubao",
         "--model",
-        "5101",
+        "person-deepseek-v4-1-flash-261017",
         "-p",
         "-",
         "--permission-mode",
@@ -83,6 +88,8 @@ def test_build_command_codebuddy_and_doubao():
     ]
     assert "--resume" not in codebuddy
     assert "--resume" not in doubao
+    assert "--effort" not in codebuddy
+    assert "--effort" not in doubao
 
     resumed = build_command("codebuddy", "codebuddy", "abc-123_x.y")
     assert resumed[-2:] == ["--resume", "abc-123_x.y"]
@@ -93,6 +100,53 @@ def test_build_command_codebuddy_and_doubao():
         assert "--dangerously-skip-permissions" not in argv
         assert "--yolo" not in argv
         assert not {"-y", "always_allow", "bypassPermissions"}.intersection(argv)
+
+
+@pytest.mark.parametrize("provider", ["codebuddy", "doubao"])
+def test_build_command_auto_effort_omits_native_flag(provider):
+    argv = build_command(provider, provider, effort="auto")
+    assert "--effort" not in argv
+    assert "auto" not in argv
+    assert argv.count("--model") == 1
+    assert argv[argv.index("--model") + 1] == cli_transport.PROVIDER_MODELS[provider]
+
+    resumed = build_command(provider, provider, "session-1", effort="auto")
+    assert "--effort" not in resumed
+    assert resumed[-2:] == ["--resume", "session-1"]
+    assert resumed.count("--model") == 1
+    assert resumed[resumed.index("--model") + 1] == cli_transport.PROVIDER_MODELS[provider]
+
+
+@pytest.mark.parametrize("provider", ["codebuddy", "doubao"])
+@pytest.mark.parametrize("effort", ["low", "medium", "high"])
+def test_build_command_effort_levels(provider, effort):
+    expected_model = cli_transport.PROVIDER_MODELS[provider]
+    argv = build_command(provider, provider, effort=effort)
+    assert argv.count("--effort") == 1
+    assert argv[argv.index("--effort") + 1] == effort
+    assert argv.count("--model") == 1
+    assert argv[argv.index("--model") + 1] == expected_model
+    if provider == "doubao":
+        assert "4" not in argv
+        assert "5101" not in argv
+
+    resumed = build_command(provider, provider, "session-1", effort=effort)
+    assert resumed.count("--effort") == 1
+    assert resumed[resumed.index("--effort") + 1] == effort
+    assert resumed[-4:] == ["--effort", effort, "--resume", "session-1"]
+    assert resumed.index("--effort") < resumed.index("--resume")
+    assert resumed.count("--model") == 1
+    assert resumed[resumed.index("--model") + 1] == expected_model
+    if provider == "doubao":
+        assert "4" not in resumed
+        assert "5101" not in resumed
+
+
+@pytest.mark.parametrize("provider", ["codebuddy", "doubao"])
+@pytest.mark.parametrize("bad", ["max", "extreme", "", "HIGH", " auto "])
+def test_invalid_effort_rejected(provider, bad):
+    with pytest.raises(ValueError):
+        build_command(provider, provider, effort=bad)
 
 
 @pytest.mark.parametrize(
@@ -185,6 +239,8 @@ def test_invoke_pipes_utf8_prompt_and_returns_normalized_result(monkeypatch, tmp
 
     command, kwargs = fake.calls[0]
     assert command[0] == "codebuddy"
+    assert command[command.index("--model") + 1] == "deepseek-v4.1-flash"
+    assert "--effort" not in command
     assert command[-2:] == ["--resume", "prev-session"]
     assert "shell" not in kwargs or kwargs.get("shell") is False
     assert kwargs["input"] == prompt
@@ -216,9 +272,105 @@ def test_invoke_doubao_content_result_and_missing_usage(monkeypatch, tmp_path):
     prefixed = "[agent协作] hi"
     assert result["visible_bytes"] == len(prefixed.encode()) + len("最终答案".encode())
     command, kwargs = fake.calls[0]
-    assert command[:3] == ["doubao", "--model", "5101"]
+    assert command[:5] == [
+        "doubao",
+        "--model",
+        "person-deepseek-v4-1-flash-261017",
+        "-p",
+        "-",
+    ]
+    assert command.count("--model") == 1
+    assert "--effort" not in command
     assert "--resume" not in command
     assert kwargs["input"] == prefixed
+
+
+@pytest.mark.parametrize(
+    "provider,model,permission_mode",
+    [
+        ("codebuddy", "deepseek-v4.1-flash", "dontAsk"),
+        ("doubao", "person-deepseek-v4-1-flash-261017", "ask_risky"),
+    ],
+)
+def test_invoke_effort_reaches_subprocess_with_permissions_preserved(
+    monkeypatch, tmp_path, provider, model, permission_mode
+):
+    stdout = _line(
+        {
+            "type": "result",
+            "subtype": "success",
+            "session_id": "s-effort",
+            "result": "ok",
+        }
+    )
+    fake = FakeRun(stdout=stdout)
+    _install(monkeypatch, fake, which_result=provider)
+
+    result = invoke(provider, tmp_path, "继续任务", "prev-session", effort="high")
+
+    assert result["session_id"] == "s-effort"
+    command, kwargs = fake.calls[0]
+    assert command[0] == provider
+    assert command[command.index("--model") + 1] == model
+    assert command.count("--effort") == 1
+    assert command[command.index("--effort") + 1] == "high"
+    assert command.index("--effort") < command.index("--resume")
+    assert command[-4:] == ["--effort", "high", "--resume", "prev-session"]
+    assert kwargs["input"] == "继续任务"
+    assert kwargs["encoding"] == "utf-8"
+    assert kwargs["cwd"] == str(tmp_path)
+    assert kwargs["timeout"] == cli_transport.DEFAULT_TIMEOUT_SECONDS
+    assert "shell" not in kwargs or kwargs.get("shell") is False
+
+    mode_index = command.index("--permission-mode")
+    assert command[mode_index + 1] == permission_mode
+    for forbidden in (
+        "--dangerously-skip-permissions",
+        "--yolo",
+        "-y",
+        "always_allow",
+        "bypassPermissions",
+    ):
+        assert forbidden not in command
+
+    if provider == "codebuddy":
+        assert command[command.index("--tools") + 1] == "Read,Glob,Grep,Edit,Write,Bash"
+        allowed_index = command.index("--allowedTools")
+        assert command[allowed_index + 1 : mode_index] == [
+            "Read",
+            "Glob",
+            "Grep",
+            "Edit",
+            "Write",
+            "Bash(git status --short)",
+            "Bash(git diff)",
+            "Bash(git diff --stat)",
+            "Bash(git diff --check)",
+            "Bash(.venv/Scripts/python.exe -m pytest -q)",
+        ]
+    else:
+        assert "-p" in command
+        assert command[command.index("-p") + 1] == "-"
+
+
+@pytest.mark.parametrize("provider", ["codebuddy", "doubao"])
+def test_invoke_invalid_effort_raises_before_subprocess(monkeypatch, tmp_path, provider):
+    fake = FakeRun()
+    _install(monkeypatch, fake, which_result=provider)
+    with pytest.raises(ValueError):
+        invoke(provider, tmp_path, "prompt", None, effort="turbo")
+    assert fake.calls == []
+
+
+def test_errors_and_timeouts_keep_transport_error_contract(monkeypatch, tmp_path):
+    class FailingRun:
+        def __call__(self, command, **kwargs):
+            raise OSError("cannot launch")
+
+    monkeypatch.setattr(cli_transport.shutil, "which", lambda name: "codebuddy")
+    monkeypatch.setattr(cli_transport.subprocess, "run", FailingRun())
+    with pytest.raises(CliTransportError, match="failed to launch"):
+        invoke("codebuddy", tmp_path, "p", None, effort="medium")
 
 
 def test_usage_nested_context_used_and_model_window(monkeypatch, tmp_path):
@@ -246,6 +398,28 @@ def test_usage_nested_context_used_and_model_window(monkeypatch, tmp_path):
     result = invoke("codebuddy", tmp_path, "p", None)
     assert result["used"] == 4321
     assert result["window"] == 131072
+
+
+def test_doubao_model_window_uses_exact_model_id(monkeypatch, tmp_path):
+    stdout = _line(
+        {
+            "type": "result",
+            "subtype": "success",
+            "session_id": "ds-window",
+            "result": "ok",
+            "modelUsage": {
+                "other-model": {"contextWindow": 111},
+                "person-deepseek-v4-1-flash-261017": {"contextWindow": 262144},
+            },
+        }
+    )
+    fake = FakeRun(stdout=stdout)
+    _install(monkeypatch, fake, which_result="doubao")
+
+    result = invoke("doubao", tmp_path, "p", None)
+
+    assert result["window"] == 262144
+    assert result["used"] is None
 
 
 def test_usage_literal_codebuddy_ai_slash_context_used_key(monkeypatch, tmp_path):
@@ -345,6 +519,52 @@ def test_timeout_raises(monkeypatch, tmp_path):
     monkeypatch.setattr(cli_transport.subprocess, "run", raise_timeout)
     with pytest.raises(CliTransportError, match="timed out"):
         invoke("codebuddy", tmp_path, "p", None)
+
+
+@pytest.mark.parametrize(
+    "provider,expected_model",
+    [
+        ("doubao", "person-deepseek-v4-1-flash-261017"),
+        ("codebuddy", "deepseek-v4.1-flash"),
+    ],
+)
+@pytest.mark.parametrize("failure_kind", ["error_result", "nonzero_exit"])
+def test_failure_does_not_retry_or_switch_model(
+    monkeypatch, tmp_path, provider, expected_model, failure_kind
+):
+    if failure_kind == "error_result":
+        stdout = _line(
+            {
+                "type": "result",
+                "subtype": "error_max_turns",
+                "is_error": True,
+                "session_id": "s-fail",
+                "result": "model unavailable",
+            }
+        )
+        returncode = 0
+    else:
+        stdout = _line(
+            {
+                "type": "result",
+                "subtype": "success",
+                "session_id": "s-fail",
+                "result": "ok",
+            }
+        )
+        returncode = 2
+    fake = FakeRun(stdout=stdout, stderr="boom", returncode=returncode)
+    _install(monkeypatch, fake, which_result=provider)
+
+    with pytest.raises(CliTransportError):
+        invoke(provider, tmp_path, "p", None, effort="high")
+
+    assert len(fake.calls) == 1
+    command, _ = fake.calls[0]
+    assert command[command.index("--model") + 1] == expected_model
+    assert command.count("--model") == 1
+    assert command[command.index("--effort") + 1] == "high"
+    assert "--resume" not in command
 
 
 def test_nonzero_exit_without_result_raises(monkeypatch, tmp_path):

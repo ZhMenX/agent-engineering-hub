@@ -4,15 +4,15 @@
 
 ## 项目记忆与任务续接
 
-从 [协作约定](AGENTS.md) 和 [当前进度](docs/memory/STATUS.md) 开始。仓库根目录下运行以下命令可查看任务状态，不调用模型。
+从 [协作约定](AGENTS.md) 开始。仓库根目录下运行以下命令可查看任务状态，不调用模型。
 
 ```powershell
-.\.venv\Scripts\python.exe -m backend.agents.context_runner doubao M0-05-FIX-01 --status
+.\.venv\Scripts\python.exe -m backend.agents.context_runner doubao TASK-001 --status
 ```
 
-把 `--status` 换成带引号的任务说明即可实际派发，可选 `--large`。执行端可换成 `codebuddy`。保持相同执行端、目录和任务 ID 可续接。独立任务使用新 ID。
+把 `--status` 换成带引号的任务说明即可实际派发，可选 `--large`、`--effort`。执行端可换成 `codebuddy`。保持相同执行端、目录和任务 ID 可续接。独立任务使用新 ID。
 
-只有本仓库根目录的新建和轮换会话自动加载共享记忆。清单见 [context_runner.py](backend/agents/context_runner.py) 中的 `MEMORY_FILES`。每份摘要限 2048 字节 UTF-8，超长、缺失、链接或编码错误的文件会在提示中标注未加载。将长篇证据放到独立文档，摘要只保留结论和链接。直接调用厂商 CLI 不经过此入口。
+只有本仓库根目录的新建和轮换会话自动加载共享记忆，清单见 [context_runner.py](backend/agents/context_runner.py) 中的 `MEMORY_FILES`。公开记忆只包含可共享的系统规则与工程事实。当前状态与排障记录（`docs/memory/STATUS.md`、`docs/memory/LESSONS.md`）以及 `docs/implementation/` 属于本地记录，不入库、可缺省；缺失时只在注入内容中标注未加载，其余文件照常加载。每份摘要限 2048 字节 UTF-8，超长、链接或编码错误的文件同样标注未加载。将长篇证据放到本地记录或 `temporary/<任务ID>/`，摘要只保留结论和链接。直接调用厂商 CLI 不经过此入口。
 
 Agent Engineering Hub 是一个面向个人开发者的多 Agent 工程协作系统。当前仓库处于 M0 阶段，包含 Python 后端基础工程与 SQLite 任务持久化基础。
 

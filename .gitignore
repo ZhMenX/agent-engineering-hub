@@ -16,6 +16,14 @@ venv/
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+.npmrc
+.netrc
+secrets/
+credentials*.json
 
 # Local runtime data
 logs/
@@ -31,8 +39,29 @@ data/
 *.sqlite3-wal
 *.sqlite3-shm
 
+# Temporary per-task files
+/temporary/
+
+# Local-only working records (not tracked)
+/docs/implementation/
+/docs/memory/STATUS.md
+/docs/memory/LESSONS.md
+
 # IDEs and OS files
 .vscode/
 .idea/
+.vs/
+.fleet/
+*.swp
+*.swo
+*~
 .DS_Store
 Thumbs.db
+Desktop.ini
+
+# Temporary backups and local scratch files
+*.bak
+*.orig
+*.tmp
+*.log
+*.local
